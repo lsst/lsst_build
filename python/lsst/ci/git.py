@@ -152,3 +152,6 @@ class Git:
 
     def sync_remote(self, *args, **kwargs):
         return self._sync("remote", *args, **kwargs)
+
+    def sync_config(self, *args, **kwargs):
+        return self._sync("config", *args, **kwargs)

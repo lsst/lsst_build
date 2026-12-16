@@ -943,6 +943,17 @@ class VersionDbGit(VersionDbHash):
     def __shafn(self):
         return os.path.join("manifests", "content_sha.db.txt")
 
+    def __index_build_numbers(self) -> list[int]:
+        """Return the numbers of all bNNNN build IDs listed in the index."""
+        with open(os.path.join(self.dbdir, self.__shafn()), encoding="utf-8") as fp:
+            return [int(n) for n in re.findall(r"\sb([0-9]+)$", fp.read(), re.MULTILINE)]
+
+    def __add(self, git: Git, path: str):
+        """Stage a file, even if it is outside a sparse checkout."""
+        sparse = git.sync_config("--bool", "--default", "false", "--get", "core.sparseCheckout") == "true"
+        options = ["--sparse"] if sparse else []
+        git.sync_add(*options, path)
+
     def __get_build_id(self, manifest_sha: str):
         """Return a build ID unique to this manifest. If a matching manifest
         already exists in the database, its build ID will be used.
@@ -961,6 +972,8 @@ class VersionDbGit(VersionDbHash):
             btre = re.compile("^b[0-9]+$")
             btags = [0]
             btags += [int(t[1:]) for t in tags if btre.match(t)]
+            # A minimal clone lacks most tags, so also consult the index.
+            btags += self.__index_build_numbers()
             btag = max(btags)
 
             defined_tags = self.eups.tags.getTagNames()
@@ -991,14 +1004,14 @@ class VersionDbGit(VersionDbHash):
                 raise Exception("Trying to reuse the build_id, but the versionDB repository is dirty!")
         else:
             # add the manifest file
-            git.sync_add(manfn)
+            self.__add(git, manfn)
 
             # add the new manifest<->build_id mapping
             shafn = self.__shafn()
             absshafn = os.path.join(self.dbdir, shafn)
             with open(absshafn, "a+", encoding="utf-8") as fp:
                 fp.write(f"{manifest_sha}\t{manifest.build_id}\n")
-            git.sync_add(shafn)
+            self.__add(git, shafn)
 
             # git-commit
             msg = f"Updates for build {manifest.build_id}."
